@@ -1375,3 +1375,74 @@ def test_status_records_the_classification_and_the_approved_follow_up_check():
     # the section written before the decision still says what it said
     earlier = status.split("## 分区负项实验：追加预算后完成的读出（2026-11-23）", 1)[1].split("\n## ", 1)[0]
     assert "最终归类由研究者判断" in earlier and "每一项都需另行请示" in earlier
+
+
+ZONE_FOLLOWUP_RESULTS = Path("reports/v5/negzone_followup_20261129.md")
+ZONE_FOLLOWUP_ARCHIVE = Path("reports/v5/negzone_followup_20261129")
+
+
+def test_the_follow_up_reading_is_recorded_in_the_frozen_words_with_its_sources():
+    text = ZONE_FOLLOWUP_RESULTS.read_text(encoding="utf-8")
+    for phrase in (ZONE_FOLLOWUP_PREREG_SHA256, "| 半月板撕裂 | 2000 | 23 / 23 | 17 | 0.583 | +0.083 | 0.476–0.698 | 0.0945 |",
+                   "| 半月板撕裂 | 4000 | 23 / 23 | 17 | 0.596 | +0.096 | 0.466–0.727 | 0.0650 |",
+                   "| 软骨病变 | 2000 | 30 / 30 | 18 | 0.452 | −0.048 | 0.338–0.567 | 0.794 |",
+                   "| 软骨病变 | 4000 | 30 / 30 | 18 | 0.446 | −0.054 | 0.326–0.567 | 0.819 |",
+                   "**\"只在第 6000 步出现\"**", "不进入预注册的比较族", "归类\"不确定\"不变", "Holm p = 0.0239",
+                   "敏感性参考（不进入判读）", "不能代替换种子重复", "没有对照", "### 6.3 仍待检验的假设（都没有检验）",
+                   "83723 s = 23.256 h", "上限 24 h", "这两个字段没有改动", "locked_test 未读", "没有合并 PR #2",
+                   "不自动启动下一次训练", "原因没有查"):
+        assert phrase in text, phrase
+    # the frozen wording: no detection claim is made for the two added checkpoints
+    for line in text.splitlines():
+        if ("第 2000 步" in line or "第 4000 步" in line) and "检出" in line:
+            assert "不进入预注册的比较族" in line or "第 6000 步" in line, line
+    booked = (64571, 8857, 10295)
+    assert sum(booked) == 83723 and abs(sum(booked) / 3600 - 23.256) < 1e-3 and sum(booked) / 3600 <= 24
+    # the numbers of the summary table are those of the archived family table
+    family = (ZONE_FOLLOWUP_ARCHIVE / "ranking_family_6.md").read_text(encoding="utf-8")
+    for row in ("| Z2000 | meniscal_tear | 23/23 | 17 | 0.583 | +0.083 | 0.476 – 0.698 | 0.09453 | 0.3781 |",
+                "| Z4000 | meniscal_tear | 23/23 | 17 | 0.596 | +0.096 | 0.466 – 0.727 | 0.06495 | 0.3247 |",
+                "| Z2000 | cartilage_lesion | 30/30 | 18 | 0.452 | -0.048 | 0.338 – 0.567 | 0.7938 | 1 |",
+                "| Z4000 | cartilage_lesion | 30/30 | 18 | 0.446 | -0.054 | 0.326 – 0.567 | 0.8187 | 1 |",
+                "| Z6000 | meniscal_tear | 23/23 | 17 | 0.669 | +0.169 | 0.568 – 0.767 | 0.003983 | 0.0239 |",
+                "共 6 个比较", "各检查点读到的框与摆放池一致", ZONE_STEP_2000_SHA256, ZONE_STEP_4000_SHA256):
+        assert row in family, row
+    # every archived file is listed with the sha256 of the committed copy
+    listed = dict(re.findall(r"\| `([a-z0-9_.]+)` \| `([0-9a-f]{64})` \|", text))
+    assert sorted(listed) == sorted(path.name for path in ZONE_FOLLOWUP_ARCHIVE.iterdir())
+    for name, digest in listed.items():
+        assert hashlib.sha256((ZONE_FOLLOWUP_ARCHIVE / name).read_bytes()).hexdigest() == digest, name
+    for path in [ZONE_FOLLOWUP_RESULTS, *ZONE_FOLLOWUP_ARCHIVE.iterdir()]:
+        body = path.read_text(encoding="utf-8")
+        assert "CST" not in body and "UTC" not in body and "patient_uid" not in body
+        assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", body), path
+        for pattern in _REDACTED:
+            assert not re.search(pattern, body), (path, pattern)
+    for name in ("rank_4000.md", "rank_2000.md"):
+        body = (ZONE_FOLLOWUP_ARCHIVE / name).read_text(encoding="utf-8")
+        assert "用时 [服务器端计时，未取回]" in body and "结果：COMPLETED" in body and "权重未被修改" in body
+    # the reading it follows and the plan of the experiment were not edited
+    assert hashlib.sha256(ZONE_FOLLOWUP_PREREG.read_bytes()).hexdigest() == ZONE_FOLLOWUP_PREREG_SHA256
+    assert hashlib.sha256(ZONE_PREREG.read_bytes()).hexdigest() == ZONE_PREREG_SHA256
+
+
+def test_status_records_the_follow_up_reading_in_a_new_section():
+    status = Path("reports/v5/status.md").read_text(encoding="utf-8")
+    heading = "## 分区负项实验：追加检查的读出——第 2000、4000 步（2026-11-29）"
+    assert heading in status
+    assert status.index(heading) > status.index("## 分区负项实验：研究者的最终归类与追加的探索性检查（2026-11-29）")
+    section = status.split(heading, 1)[1].split("\n## ", 1)[0]
+    for phrase in ("negzone_followup_20261129.md", "8857 s", "10295 s", "83723 s = 23.256 h", "上限 24 h",
+                   "0.583（0.476–0.698），0.0945", "0.596（0.466–0.727），0.0650", "0.452（0.338–0.567），0.794",
+                   "0.446（0.326–0.567），0.819", "\"只在第 6000 步出现\"", "不进入预注册的比较族", "都不变",
+                   "Holm p = 0.0239", "仍是假设、没有检验", "不能代替换种子重复", "这两个字段没有改动",
+                   "locked_test 未读", "不自动启动下一次训练", "每一项都需另行请示"):
+        assert phrase in section, phrase
+    meta = _front_matter()
+    assert meta["scientific_conclusion"] == "NOT_EVALUATED" and meta["core_target_validated"] is None
+    assert "CST" not in section and "UTC" not in section
+    for pattern in _REDACTED:
+        assert not re.search(pattern, section), pattern
+    # the section written before the jobs still says what it said
+    earlier = status.split("## 分区负项实验：研究者的最终归类与追加的探索性检查（2026-11-29）", 1)[1].split("\n## ", 1)[0]
+    assert "本节写成时两个作业都还没有启动" in earlier
