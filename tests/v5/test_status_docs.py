@@ -1312,3 +1312,66 @@ def test_status_records_the_reading_of_the_zone_experiment_in_a_new_section():
     assert "CST" not in section and "UTC" not in section
     for pattern in _REDACTED:
         assert not re.search(pattern, section), pattern
+
+
+ZONE_FOLLOWUP_PREREG = Path("reports/v5/negzone_followup_prereg_20261129.md")
+ZONE_FOLLOWUP_PREREG_SHA256 = "aab4f9f2520c5062c548d85b930cf61d8f2472254f8496e69e8acbf3a68d8101"
+ZONE_DECISION = Path("reports/v5/negzone_classification_decision_20261125.md")
+ZONE_STEP_4000_SHA256 = "0d2b1624a2099c9ca8fb8d4eb590c58e67da66d67b6d8b06581c2594b80cab39"
+ZONE_STEP_2000_SHA256 = "28c09f46297473e74445fbb74ca706b29c0f030cdea4b48031602a188e95738e"
+
+
+def test_the_reading_of_the_follow_up_check_was_frozen_and_keeps_it_out_of_the_family():
+    assert hashlib.sha256(ZONE_FOLLOWUP_PREREG.read_bytes()).hexdigest() == ZONE_FOLLOWUP_PREREG_SHA256
+    text = ZONE_FOLLOWUP_PREREG.read_text(encoding="utf-8")
+    for phrase in (ZONE_STEP_4000_SHA256, ZONE_STEP_2000_SHA256, ZONE_PLAN_SHA256, "\"continue\"",
+                   "没有把它读作归类或批准", "**\"不确定\"**", "**\"只读 2000、4000 步\"**", "**不进入**预注册的比较族",
+                   "不用\"检出 / 未检出排序证据\"的说法", "\"三个检查点上方向一致\"", "\"只在第 6000 步出现\"",
+                   "\"检查点之间不一致\"", "`--family-size 6`", "敏感性参考（不进入判读）", "不能代替换种子重复",
+                   "没有对照", "**24 h**", "64571 s = 17.936 h", "这两个字段没有改动", "不读 locked_test",
+                   "不自动启动下一次训练", "不合并 PR #2"):
+        assert phrase in text, phrase
+    assert 17.936 + 3.0 + 3.0 <= 24 and "CST" not in text and "UTC" not in text
+    for pattern in _REDACTED:
+        assert not re.search(pattern, text), pattern
+    # the plan it follows was not edited
+    assert hashlib.sha256(ZONE_PREREG.read_bytes()).hexdigest() == ZONE_PREREG_SHA256
+
+
+def test_the_classification_of_the_zone_experiment_is_recorded_as_the_researchers_choice():
+    results = ZONE_RESULTS.read_text(encoding="utf-8")
+    added = results.split("## 12. 研究者的最终归类（2026-11-29 补记）", 1)[1]
+    for phrase in ("\"continue\"", "没有把它读作归类", "**\"不确定\"**", "第 1–11 节是 2026-11-23 写的，没有改写",
+                   "只针对这一次试验", "不自动启动下一次训练", "negzone_followup_prereg_20261129.md"):
+        assert phrase in added, phrase
+    assert "## 11. 这一轮没有做的事" in results.split("## 12. ", 1)[0]
+    decision = ZONE_DECISION.read_text(encoding="utf-8")
+    assert "- 归类：**待研究者决定**。" in decision.split("## 5. 研究者的决定（2026-11-29 补记）", 1)[0]
+    closing = decision.split("## 5. 研究者的决定（2026-11-29 补记）", 1)[1]
+    for phrase in ("归类：**不确定**", "没有被读作归类", "都需要新的 GPU 推理", "没有逐次扫描的组织 Dice"):
+        assert phrase in closing, phrase
+    for body in (added, closing):
+        assert "CST" not in body and "UTC" not in body
+        for pattern in _REDACTED:
+            assert not re.search(pattern, body), pattern
+
+
+def test_status_records_the_classification_and_the_approved_follow_up_check():
+    status = Path("reports/v5/status.md").read_text(encoding="utf-8")
+    heading = "## 分区负项实验：研究者的最终归类与追加的探索性检查（2026-11-29）"
+    assert heading in status
+    assert status.index(heading) > status.index("## 分区负项实验：追加预算后完成的读出（2026-11-23）")
+    section = status.split(heading, 1)[1].split("\n## ", 1)[0]
+    for phrase in ("\"continue\"", "没有把它读作归类或批准", "**不确定**", "只读 2000、4000 步", "不并入原来 2 个比较的 Holm 族",
+                   "不改变归类", "22 h 到 24 h", "17.936 h", "negzone_followup_prereg_20261129.md",
+                   ZONE_FOLLOWUP_PREREG_SHA256, "`0d2b1624…ab39`", "`28c09f46…738e`", "不能代替换种子重复",
+                   "这两个字段没有改动", "locked_test 未读", "不合并 PR #2", "不自动启动下一次训练", "推送另行请示"):
+        assert phrase in section, phrase
+    meta = _front_matter()
+    assert meta["scientific_conclusion"] == "NOT_EVALUATED" and meta["core_target_validated"] is None
+    assert "CST" not in section and "UTC" not in section
+    for pattern in _REDACTED:
+        assert not re.search(pattern, section), pattern
+    # the section written before the decision still says what it said
+    earlier = status.split("## 分区负项实验：追加预算后完成的读出（2026-11-23）", 1)[1].split("\n## ", 1)[0]
+    assert "最终归类由研究者判断" in earlier and "每一项都需另行请示" in earlier
